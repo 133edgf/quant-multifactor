@@ -1,5 +1,19 @@
+# 环境
 .venv/
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
-data/raw/
+
+# 敏感信息
+config.py
+
+# 数据
+data/*
+!data/.gitkeep
+
+# 学习练习笔记
+notebooks/
+
+# 二进制数组
+*.npz
+*.npy
