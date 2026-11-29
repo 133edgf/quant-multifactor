@@ -14,7 +14,7 @@ idx['trade_date'] = idx['trade_date'].astype(str)
 idx_price = idx.set_index('trade_date')['open']
 
 # 读入打分后的因子表
-df = pd.read_csv(r'D:\quant\data\processed\scored.csv')
+df = pd.read_csv(r'D:\quant\data\processed\scored_neutral.csv')
 df = df.sort_values(['ts_code', 'trade_date']).reset_index(drop=True)
 df['trade_date'] = df['trade_date'].astype(str)
 
@@ -22,6 +22,12 @@ df['trade_date'] = df['trade_date'].astype(str)
 df['ym'] = df['trade_date'].str[:6]
 rebalance_dates = sorted(df.groupby('ym')['trade_date'].max().tolist())
 print('调仓次数:', len(rebalance_dates))
+
+# 读成分股历史，构建「调仓日 -> 当期成分股集合」映射
+univ = pd.read_csv(r'D:\quant\data\raw\index_weight_history.csv')
+univ['trade_date'] = univ['trade_date'].astype(str)
+univ_map = univ.groupby('trade_date')['con_code'].apply(set).to_dict()
+
 all_dates = sorted(df['trade_date'].unique())
 pos = {d: i for i, d in enumerate(all_dates)}
 
@@ -44,9 +50,13 @@ for i in range(len(rebalance_dates) - 2):
     buy_date = next_date(t)
     sell_date = next_date(t_next)
 
-    # 选股：t 日收盘后打分
-    day = df[df['trade_date'] == t]
+    # 选股：t 日收盘后打分，候选池限定为当期成分股
+    members = univ_map.get(t, set())
+    day = df[(df['trade_date'] == t) & (df['ts_code'].isin(members))]
     candidates = day.nlargest(N, 'score')['ts_code'].tolist()
+    if not candidates:
+        print(f'警告: {t} 无可用成分股，跳过该期')
+        continue
 
     # 买入：buy_date 开盘价，取不到价（停牌）的剔除
     buy = df[df['trade_date'] == buy_date].set_index('ts_code')['open'].reindex(candidates)
@@ -110,3 +120,4 @@ print('卖出端取不到价:', int(result['n_sell_nan'].sum()))
 
 print('平均月度换手率:', f'{result["turnover"].mean():.2%}',
       ' 年化单边换手:', f'{result["turnover"].mean()*12:.1f}倍')
+print('成分股匹配失败的调仓日数:', sum(1 for t in rebalance_dates if t not in univ_map))

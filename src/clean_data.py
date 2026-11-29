@@ -8,7 +8,7 @@ from config import TUSHARE_TOKEN
 ts.set_token(TUSHARE_TOKEN)
 pro = ts.pro_api(TUSHARE_TOKEN)
 
-raw = pd.read_csv(r'D:\quant\data\raw\raw.csv')
+raw = pd.read_csv(r'D:\quant\data\raw\raw_all.csv')
 
 print('行数列数:', raw.shape)                     # 应约 (36万, 13)
 print('股票数量:', raw['ts_code'].nunique())       # 应约 300

@@ -1,7 +1,8 @@
 import sys
-sys.path.insert(0, r'D:\quant') # 把项目根目录 D:\quant 加进模块搜索路径，用于获取
-
 import time
+
+sys.path.insert(0, r'D:\quant')
+
 import pandas as pd
 import tushare as ts
 from config import TUSHARE_TOKEN
@@ -9,47 +10,46 @@ from config import TUSHARE_TOKEN
 ts.set_token(TUSHARE_TOKEN)
 pro = ts.pro_api(TUSHARE_TOKEN)
 
-# 获得成分股列表
-df = pro.index_weight(index_code='000300.SH', start_date='20211001', end_date='20260930')
-stocks = df[df['trade_date'] == df['trade_date'].max()]['con_code'].tolist()
-print('成分股数量:', len(stocks))
+START, END = '20211001', '20260930'
 
-'''
-# 先看看一支股能不能跑通
-code = stocks[0]
-daily = ts.pro_bar(ts_code=code, adj='qfq', start_date='20230101', end_date='20231023') # 日线
-basic = pro.daily_basic(ts_code=code, start_date='20230101', end_date='20231023', fields='ts_code,trade_date,total_mv,turnover_rate') # 市值和换手率
+# ===== 1. 拿每个月的最后一个交易日 =====
+# 从旧数据 raw.csv 的交易日历里取月末（trade_cal 接口对当前 token 返回空，故改用已有数据）
+old = pd.read_csv(r'D:\quant\data\raw\raw.csv', usecols=['trade_date'])
+old['trade_date'] = old['trade_date'].astype(str)
+month_ends = sorted(old.groupby(old['trade_date'].str[:6])['trade_date'].max())
+print('月份数:', len(month_ends), ' 首尾:', month_ends[0], '~', month_ends[-1])
 
-print('日线:', daily.shape)
-print('市值/换手率:', basic.shape)
-print(daily.head())
-print(basic.head())
-'''
+# ===== 2. 逐月拉成分股名单（消除前视 + 幸存者偏差）=====
+univ_list = []
+for d in month_ends:
+    w = pro.index_weight(index_code='000300.SH', trade_date=d)
+    if w is not None and len(w):
+        univ_list.append(w[['trade_date', 'con_code']])
+    time.sleep(0.3)
 
-# 下面获取全部300支股票的日线、市值和换手率
-daily_list = []
-basic_list = []
+universe = pd.concat(univ_list, ignore_index=True)
+universe.to_csv(r'D:\quant\data\raw\index_weight_history.csv', index=False)
+n_unique = universe['con_code'].nunique()
+print('成分股记录:', universe.shape, ' 唯一股票数:', n_unique)
 
-for code in stocks:
-    d = ts.pro_bar(ts_code=code, adj='qfq', start_date='20211001', end_date='20260930')
-    b = pro.daily_basic(ts_code=code, start_date='20211001', end_date='20260930', fields='ts_code,trade_date,total_mv,turnover_rate')
+# ===== 3. 拉「全部历史成分股」的并集数据 =====
+stocks = sorted(universe['con_code'].unique())
+daily_list, basic_list = [], []
+
+for i, code in enumerate(stocks):
+    d = ts.pro_bar(ts_code=code, adj='qfq', start_date=START, end_date=END)
+    b = pro.daily_basic(ts_code=code, start_date=START, end_date=END,
+                        fields='ts_code,trade_date,total_mv,turnover_rate')
     if d is not None:
         daily_list.append(d)
     if b is not None:
         basic_list.append(b)
-    time.sleep(0.3) # 控频，防止触发限流
+    time.sleep(0.3)
+    if (i + 1) % 50 == 0:
+        print(f'  已拉 {i + 1}/{len(stocks)} 只')
 
 daily = pd.concat(daily_list, ignore_index=True)
 basic = pd.concat(basic_list, ignore_index=True)
-print('日线总行数：', daily.shape)
-print(daily.head())
-print('市值/换手率总行数', basic.shape)
-print(basic.head())
-
-# 合并：以 (股票代码, 日期) 为键，把市值/换手率拼到日线旁边
 raw = daily.merge(basic, on=['ts_code', 'trade_date'], how='left')
-
-# 存盘
-raw.to_csv(r'D:\quant\data\raw\raw.csv', index=False)
-print('最终数据数量：', raw.shape)
-print(raw.head())
+raw.to_csv(r'D:\quant\data\raw\raw_all.csv', index=False)
+print('最终数据:', raw.shape, ' 股票数:', raw['ts_code'].nunique())
